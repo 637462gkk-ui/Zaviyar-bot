@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect your WhatsApp</title>
+<style>
+  :root {
+    --bg: #f4f6f5; --card: #ffffff; --text: #14201a; --muted: #5b6b63;
+    --line: #dfe6e2; --accent: #128c4a; --accent-ink: #ffffff; --accent-soft: #e3f4ea;
+    --err: #b3261e; --err-soft: #fdecea; --code-bg: #0f1d16; --code-ink: #eafff2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0c1410; --card: #131e18; --text: #e8f1ec; --muted: #93a69b;
+      --line: #223229; --accent: #2fbf71; --accent-ink: #06130c; --accent-soft: #14301f;
+      --err: #ff8a80; --err-soft: #331816; --code-bg: #060c09; --code-ink: #eafff2;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0c1410; --card: #131e18; --text: #e8f1ec; --muted: #93a69b;
+    --line: #223229; --accent: #2fbf71; --accent-ink: #06130c; --accent-soft: #14301f;
+    --err: #ff8a80; --err-soft: #331816; --code-bg: #060c09; --code-ink: #eafff2;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
+  }
+  main { width: 100%; max-width: 440px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+  label { display: block; font-weight: 600; font-size: .9rem; margin: 0 0 6px; }
+  input {
+    width: 100%; padding: 12px 14px; font-size: 1rem; color: var(--text);
+    background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+  }
+  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .hint { color: var(--muted); font-size: .85rem; margin: 6px 0 0; }
+  .field + .field { margin-top: 14px; }
+  button {
+    width: 100%; margin-top: 18px; padding: 13px; font-size: 1rem; font-weight: 600;
+    background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 10px; cursor: pointer;
+  }
+  button:disabled { opacity: .6; cursor: default; }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); margin-top: 10px; }
+  .msg { margin-top: 16px; padding: 12px 14px; border-radius: 10px; font-size: .95rem; }
+  .msg.err { background: var(--err-soft); color: var(--err); }
+  .msg.ok  { background: var(--accent-soft); color: var(--text); }
+  .code {
+    margin: 4px 0 14px; padding: 18px 8px; text-align: center; border-radius: 12px;
+    background: var(--code-bg); color: var(--code-ink);
+    font: 700 2.1rem/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .12em;
+    user-select: all;
+  }
+  ol { margin: 14px 0 0; padding-left: 20px; color: var(--muted); font-size: .92rem; }
+  ol li + li { margin-top: 4px; }
+  .hidden { display: none !important; }
+  .foot { text-align: center; color: var(--muted); font-size: .85rem; margin-top: 18px; }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -2px; margin-right: 8px; animation: s .8s linear infinite; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Connect your WhatsApp</h1>
+  <p class="sub">Enter your number, get a pairing code, and type it in WhatsApp.</p>
+
+  <section class="card" id="formCard">
+    <form id="form" autocomplete="off">
+      <div class="field">
+        <label for="number">WhatsApp number</label>
+        <input id="number" name="number" inputmode="tel" placeholder="923494807155" required>
+        <p class="hint">With country code, no “+”. Example: 923494807155 (a number starting with 03… also works).</p>
+      </div>
+      <div class="field hidden" id="keyField">
+        <label for="key">Access key</label>
+        <input id="key" name="key" type="password">
+      </div>
+      <button id="go" type="submit">Get pairing code</button>
+    </form>
+    <div id="error" class="msg err hidden" role="alert"></div>
+  </section>
+
+  <section class="card hidden" id="codeCard" aria-live="polite">
+    <label>Your pairing code</label>
+    <div class="code" id="code">----</div>
+    <button id="copy" type="button">Copy code</button>
+    <ol>
+      <li>Open WhatsApp on your phone.</li>
+      <li>Settings → <b>Linked devices</b> → <b>Link a device</b>.</li>
+      <li>Tap <b>Link with phone number instead</b> and enter the code.</li>
+    </ol>
+    <div id="state" class="msg ok"><span class="spin"></span>Waiting for you to enter the code…</div>
+    <button class="ghost" id="again" type="button">Start over</button>
+  </section>
+
+  <p class="foot" id="foot"></p>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var pollTimer = null, pollUntil = 0;
+
+  function show(el, on) { el.classList.toggle('hidden', !on); }
+  function setError(t) { var e = $('error'); e.className = 'msg err'; e.textContent = t || ''; show(e, !!t); }
+  function stopPoll() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
+
+  function reset() {
+    stopPoll();
+    show($('codeCard'), false); show($('formCard'), true);
+    $('go').disabled = false; $('go').textContent = 'Get pairing code';
+  }
+
+  function setState(html, ok) {
+    var s = $('state');
+    s.className = 'msg ' + (ok === false ? 'err' : 'ok');
+    s.innerHTML = html;
+  }
+
+  function startPoll(number) {
+    stopPoll(); pollUntil = Date.now() + 3 * 60 * 1000;
+    pollTimer = setInterval(function () {
+      if (Date.now() > pollUntil) {
+        stopPoll();
+        setState('The code expired. Press “Start over” to get a new one.', false);
+        return;
+      }
+      fetch('/api/status/' + encodeURIComponent(number))
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d.status === 'connected') {
+            stopPoll();
+            setState('✅ Connected! The bot is now live on your number. Send <b>.menu</b> to any chat to try it.');
+          } else if (d.status === 'starting') {
+            setState('<span class="spin"></span>Code accepted — finishing setup…');
+          } else if (d.status === 'failed' || d.status === 'closed') {
+            stopPoll();
+            setState(d.error || 'Pairing did not complete. Press “Start over” and try again.', false);
+          }
+        }).catch(function () {});
+    }, 2000);
+  }
+
+  $('form').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    setError('');
+    var number = $('number').value.trim();
+    $('go').disabled = true; $('go').textContent = 'Requesting code…';
+
+    fetch('/api/pair', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ number: number, key: $('key').value })
+    })
+    .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+    .then(function (res) {
+      var d = res.d;
+      if (!res.ok || d.error) { setError(d.error || 'Something went wrong.'); reset2(); return; }
+      if (d.status === 'connected' || d.status === 'already') {
+        setError(''); $('go').disabled = false; $('go').textContent = 'Get pairing code';
+        var e = $('error'); e.className = 'msg ok'; e.textContent = d.message; show(e, true);
+        return;
+      }
+      $('code').textContent = d.code;
+      show($('formCard'), false); show($('codeCard'), true);
+      setState('<span class="spin"></span>Waiting for you to enter the code…');
+      startPoll(d.number);
+    })
+    .catch(function () { setError('Could not reach the server. Try again.'); reset2(); });
+
+    function reset2() { $('go').disabled = false; $('go').textContent = 'Get pairing code'; }
+  });
+
+  $('copy').addEventListener('click', function () {
+    var t = $('code').textContent, b = this;
+    var done = function () { b.textContent = 'Copied ✓'; setTimeout(function () { b.textContent = 'Copy code'; }, 1500); };
+    if (navigator.clipboard) navigator.clipboard.writeText(t.replace('-', '')).then(done, done); else done();
+  });
+
+  $('again').addEventListener('click', reset);
+
+  fetch('/api/info').then(function (r) { return r.json(); }).then(function (d) {
+    if (d.requiresKey) show($('keyField'), true);
+    if (d.ownerName) $('foot').textContent = 'Owner: ' + d.ownerName + ' · +' + d.ownerNumber;
+  }).catch(function () {});
+})();
+</script>
+</body>
+</html>
