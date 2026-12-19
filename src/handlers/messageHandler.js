@@ -242,7 +242,7 @@ function extractBody(msg) {
 // ════════════════════════════════════════════════════════════════════════════
 //  ⑥ ANTI-DELETE: In-Memory Message Store
 // ════════════════════════════════════════════════════════════════════════════
-const deletedMsgStore = new NodeCache({ stdTTL: 600, checkperiod: 60, maxKeys: 500 });
+const deletedMsgStore = new NodeCache({ stdTTL: 600, checkperiod: 60, maxKeys: 500, useClones: false }); // useClones:false → message object ki copy/bigaad nahi
 
 // ✅ Global expose — launcher.js ka messages.delete handler isko check karega
 // Taake duplicate recovery avoid ho (protocolMessage + messages.delete dono fire karein)
@@ -805,7 +805,7 @@ async function sendAntiDeleteAlert(sock, stored, ownerInbox, extra = {}) {
 
     // ── UNKNOWN ───────────────────────────────────────────────────────────────
     const typeName = Object.keys(m).find(k => k !== 'messageContextInfo') || 'unknown';
-    logger.warn(`[AntiDelete] unsupported message type: ${typeName} (id ${stored.key?.id})`);
+    logger.warn(`[AntiDelete] unsupported message type: ${typeName} (id ${stored.key?.id}) rawKeys=${Object.keys(raw).join(',') || 'EMPTY'} innerKeys=${Object.keys(m).join(',') || 'EMPTY'}`);
     await sock.sendMessage(chatJid, {
       text: `${header}\n\n❓ *𝑼𝒏𝒌𝒏𝒐𝒘𝒏 𝑴𝒆𝒔𝒔𝒂𝒈𝒆 𝑻𝒚𝒑𝒆* (${typeName})`,
     }).catch(() => {});

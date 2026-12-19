@@ -35,6 +35,12 @@ function describe(msg, evtType) {
   }
   if (wraps.length) e.wraps = wraps.join('>');
   if (m.protocolMessage) { e.proto = m.protocolMessage.type; e.interesting = true; }
+  if (m.protocolMessage && m.protocolMessage.type === 0) {
+    try {
+      const st = global.__deletedMsgStore && global.__deletedMsgStore.get(m.protocolMessage.key?.id);
+      e.stored = st ? (Object.keys(st.message || {}).join(',') || 'EMPTY') : 'NOT-IN-STORE';
+    } catch (_) { e.stored = 'ERR'; }
+  }
   const mk = MEDIA.find((k) => cur?.[k]);
   if (mk) {
     const n = cur[mk];
@@ -107,7 +113,7 @@ async function report(sock, from, msg, sessionId) {
   try { S = (global.__getSettings && global.__getSettings(sessionId)) || {}; } catch (_) {}
   const rows = log.slice(-8).map((x) => {
     const med = x.media ? ` ${x.media.kind}${x.media.viewOnce ? '(VO)' : ''} url=${+x.media.url} dp=${+x.media.directPath} key=${+x.media.mediaKey}` : '';
-    return `${x.t} ${x.fromMe ? 'me' : 'in'} ${x.chat}${x.proto !== undefined ? ' REVOKE' + x.proto : ''}${x.content ? ' ' + x.content : ''}${x.other ? ' ' + x.other : ''}${med}${x.stub ? ' stub=' + x.stub : ''}${x.resend ? ' [' + x.resend + ']' : ''}`;
+    return `${x.t} ${x.fromMe ? 'me' : 'in'} ${x.chat}${x.proto !== undefined ? ' REVOKE' + x.proto : ''}${x.content ? ' ' + x.content : ''}${x.other ? ' ' + x.other : ''}${med}${x.stored ? ' stored=[' + x.stored + ']' : ''}${x.stub ? ' stub=' + x.stub : ''}${x.resend ? ' [' + x.resend + ']' : ''}`;
   });
   const text =
     `🩺 *DIAG REPORT*\nBaileys: ${ver} | Node: ${process.version}\n` +
