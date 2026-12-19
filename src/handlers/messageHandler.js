@@ -331,7 +331,7 @@ function storeMessageForAntiDelete(msg) {
     if (skip.some(t => m[t])) return;
     const entry = {
       key:      msg.key,
-      message:  msg.message,
+      message:  { ...msg.message },   // top-level ki alag copy: baad mein koi msg.message badle to bhi store wala content salamat rahe
       pushName: msg.pushName || '',
       from:     msg.key.remoteJid,
       sender:   msg.key.participant || msg.key.remoteJid,
