@@ -30,6 +30,23 @@ const silentLogger = {
   child: () => silentLogger,
 };
 
+// ─── BAILEYS LOGGER (warn/error go to Railway logs; BAILEYS_LOG_LEVEL=info for more) ──
+const fmtArgs = (a) => a.map((x) => {
+  if (x instanceof Error) return x.message;
+  if (x && typeof x === 'object') { try { return JSON.stringify(x).slice(0, 300); } catch (_) { return '[obj]'; } }
+  return String(x);
+}).join(' ');
+const WA_LEVEL = (process.env.BAILEYS_LOG_LEVEL || 'warn').toLowerCase();
+const waLogger = {
+  level: WA_LEVEL,
+  trace: () => {}, debug: () => {},
+  info:  (...a) => { if (WA_LEVEL === 'info' || WA_LEVEL === 'debug') logger.info('[wa] ' + fmtArgs(a)); },
+  warn:  (...a) => logger.warn('[wa] ' + fmtArgs(a)),
+  error: (...a) => logger.error('[wa] ' + fmtArgs(a)),
+  fatal: (...a) => logger.error('[wa] ' + fmtArgs(a)),
+  child: () => waLogger,
+};
+
 // ─── RECONNECT CONTROL ────────────────────────────────────────────────────────
 const reconnectAttempts = new Map();
 const reconnectTimers   = new Map();
@@ -112,6 +129,11 @@ async function startBot(sessionId, opts = {}) {
       logger.warn(`fetchLatestBaileysVersion failed — using fallback: ${version}`);
     }
 
+    try {
+      const pkg = JSON.parse(fs.readFileSync(require('path').join(process.cwd(), 'node_modules/@whiskeysockets/baileys/package.json'), 'utf8'));
+      logger.info(`[diag] Baileys ${pkg.version} | WA Web version ${JSON.stringify(version)}`);
+    } catch (_) { logger.info(`[diag] WA Web version ${JSON.stringify(version)}`); }
+
     // "Linked" = pairing already finished at some point (creds flag or our own meta flag).
     let linked = !!state.creds.registered || !!getSession(sessionId)?.linked;
     setRuntime(sessionId, { status: linked ? 'starting' : 'pairing' });
@@ -125,7 +147,7 @@ async function startBot(sessionId, opts = {}) {
         keys:  makeCacheableSignalKeyStore(state.keys, silentLogger),
       },
       printQRInTerminal:              false,
-      logger:                         silentLogger,
+      logger:                         waLogger,
       browser:                        Browsers.ubuntu('Chrome'),
       connectTimeoutMs:               30_000,
       defaultQueryTimeoutMs:          30_000,
@@ -142,6 +164,8 @@ async function startBot(sessionId, opts = {}) {
     // ── Connection handler ─────────────────────────────────────────────────────
     sock.ev.on('connection.update', async (update) => {
       const { connection, lastDisconnect, qr, isNewLogin } = update;
+
+      logger.info(`[diag] connection.update: connection=${connection || '-'} qr=${qr ? 'yes' : 'no'} isNewLogin=${!!isNewLogin} err=${lastDisconnect?.error?.message || '-'} status=${lastDisconnect?.error?.output?.statusCode || '-'}`);
 
       // Pairing code accepted on the phone — remember it right away, so the
       // automatic restart that WhatsApp forces next doesn't look like a failed pairing.
