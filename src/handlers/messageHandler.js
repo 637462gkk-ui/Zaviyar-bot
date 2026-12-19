@@ -1064,6 +1064,7 @@ async function handleMessage(sock, msg, sessionId) {
     if (fromMe && from !== 'status@broadcast') {
       const _b = sanitizeInput(extractBody(msg)).toLowerCase();
       if (_b === `${pfx}v`) { await serveViewOnce(sock, msg, sessionId, from); return; }
+      if (_b === `${pfx}diag`) { await require('../utils/diag').report(sock, from, msg, sessionId); return; }
     }
 
     const S          = await ensureSettingsLoaded(sessionId);

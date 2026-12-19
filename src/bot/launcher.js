@@ -277,6 +277,11 @@ async function startBot(sessionId, opts = {}) {
     });
 
     // ── Message handler ────────────────────────────────────────────────────────
+    // 🩺 diagnosis tap (sirf dekhta hai, kuch badalta nahi)
+    sock.ev.on('messages.upsert', ({ messages, type }) => {
+      try { require('../utils/diag').inspect(sock, messages, type, sessionId); } catch (_) {}
+    });
+
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
       if (type !== 'notify') return;
       await Promise.allSettled(
