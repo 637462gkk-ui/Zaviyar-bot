@@ -118,42 +118,88 @@ async function fetchBuffer(url, maxBytes = 64 * 1024 * 1024) {
 // ─── MENU ────────────────────────────────────────────────────────────────────
 function buildMenu(p) {
   return (
-`شکر ادا کرو میری ماں کی تربیت کا ورنہ میرا وار تجھے نسلوں تک یاد رہتا۔ 🚩
+`╔═══〔 🤖 𝐓𝐄𝐀𝐌 𝟑𝟏𝟑 𝐁𝐎𝐓 〕═══╗
 
-╔═══〔 🤖 𝐓𝐄𝐀𝐌 𝟑𝟏𝟑 𝐁𝐎𝐓 〕═══╗
+🚩 شکر ادا کرو میری ماں کی تربیت کا، ورنہ میرا وار تجھے نسلوں تک یاد رہتا۔
 
-📥 *DOWNLOAD*
-• ${p}tiktok <link>
-• ${p}song <gaane ka naam ya YouTube link>
+👑 𝐎𝐖𝐍𝐄𝐑 𝐈𝐍𝐅𝐎𝐑𝐌𝐀𝐓𝐈𝐎𝐍
 
-👑 *OWNER*
-• ${p}owner — owner ka naam aur number
+✦ 𝐍𝐚𝐦𝐞: 𓆩𝐙𝐚𝐯𝐢𝐲𝐚𝐚𝐫𓆪 ❤️
 
-🖼️ *MEDIA*
-• ${p}s — photo par reply karo → sticker
-• ${p}v — view-once par reply karo → unlock
-• ${p}save — status / media par reply karo → aapke inbox mein save
+━━━━━━━━━━━━━━━━━━
 
-👥 *GROUP* (admin)
-• ${p}kick  ${p}add  ${p}promote  ${p}demote
-• ${p}mute  ${p}unmute  ${p}tagall  ${p}hidetag
-• ${p}groupinfo  ${p}resetlink  ${p}invite
-• ${p}gname  ${p}gdesc  ${p}del
-• ${p}poll Sawal | Option1 | Option2
-• ${p}out <country-code> confirm
-• ${p}antilink on/off
-• ${p}leave  ${p}newgc (owner)
+📥 𝐃𝐎𝐖𝐍𝐋𝐎𝐀𝐃 𝐂𝐎𝐌𝐌𝐀𝐍𝐃𝐒
 
-⚙️ *SETTINGS* (owner)
-• ${p}settings
-• ${p}status on/off — auto status view + react
-• ${p}antidel on/off — deleted msg owner inbox mein
-• ${p}vonce on/off — view-once auto capture
-• ${p}autoreact on/off — har msg par auto react
+1. ✦ "${p}tiktok <link>"
+2. ✦ "${p}song <name / YouTube link>"
 
-╚══════════════════════════╝
+👑 𝐎𝐖𝐍𝐄𝐑 𝐂𝐎𝐌𝐌𝐀𝐍𝐃𝐒
 
-👥 *Group:* ${config.owner.groupLink}`
+3. ✦ "${p}owner"
+
+🖼️ 𝐌𝐄𝐃𝐈𝐀 𝐂𝐎𝐌𝐌𝐀𝐍𝐃𝐒
+
+4. ✦ "${p}s"
+5. ✦ "${p}v"
+6. ✦ "${p}save"
+
+👥 𝐆𝐑𝐎𝐔𝐏 𝐌𝐀𝐍𝐀𝐆𝐄𝐌𝐄𝐍𝐓
+
+7. ✦ "${p}kick"
+8. ✦ "${p}add"
+9. ✦ "${p}promote"
+10. ✦ "${p}demote"
+11. ✦ "${p}mute"
+12. ✦ "${p}unmute"
+13. ✦ "${p}tagall"
+14. ✦ "${p}hidetag"
+15. ✦ "${p}groupinfo"
+16. ✦ "${p}resetlink"
+17. ✦ "${p}invite"
+18. ✦ "${p}gname"
+19. ✦ "${p}gdesc"
+20. ✦ "${p}del"
+21. ✦ "${p}poll"
+22. ✦ "${p}out"
+23. ✦ "${p}antilink on/off"
+24. ✦ "${p}leave"
+25. ✦ "${p}newgc"
+
+⚙️ 𝐁𝐎𝐓 𝐒𝐄𝐓𝐓𝐈𝐍𝐆𝐒
+
+26. ✦ "${p}settings"
+27. ✦ "${p}status on/off"
+28. ✦ "${p}antidel on/off"
+29. ✦ "${p}vonce on/off"
+30. ✦ "${p}autoreact on/off"
+
+━━━━━━━━━━━━━━━━━━
+
+🌐 𝐎𝐅𝐅𝐈𝐂𝐈𝐀𝐋 𝐆𝐑𝐎𝐔𝐏
+
+🔗 https://chat.whatsapp.com/Gsqu5syeLIn6DPSwUmSswt?s=cl&p=a&iam=2
+
+━━━━━━━━━━━━━━━━━━
+
+🚀 𝐖𝐀𝐍𝐓 𝐘𝐎𝐔𝐑 𝐎𝐖𝐍 𝐖𝐇𝐀𝐓𝐒𝐀𝐏𝐏 𝐁𝐎𝐓?
+
+Apna khud ka WhatsApp Bot banwana chahte hain?
+
+Aapke apne naam se, aapke apne number par, aapki ownership ke saath professional bot develop karke diya jayega.
+
+🔥 Yeh sirf hamara TEST VERSION hai!
+
+Aapko is se bhi behtar, stylish aur advanced bot bana kar diya jayega.
+
+📩 𝐂𝐎𝐍𝐓𝐀𝐂𝐓 𝐎𝐖𝐍𝐄𝐑
+
+👑 𓆩𝐙𝐚𝐯𝐢𝐲𝐚𝐚𝐫𓆪 ❤️
+
++923494807155
+
++923484304981
+
+╚═══〔 ⚡ 𝐓𝐄𝐀𝐌 𝟑𝟏𝟑 〕═══╝`
   );
 }
 
@@ -552,7 +598,18 @@ async function handleCommand(sock, msg, sessionId, botMode, botOwnerJid) {
       case 'help':
       case 'cmd':
       case 'commands':
-        await sendCard(sock, from, buildMenu(prefix), msg);
+        {
+          // Menu lamba hai (WhatsApp caption limit ~1024) — photo alag, poora menu text alag.
+          const menuText = buildMenu(prefix);
+          const img = getPic();
+          if (img) await sock.sendMessage(from, { image: img }, { quoted: msg }).catch(() => {});
+          await sock.sendMessage(from, { text: menuText }, { quoted: msg });
+          // Menu ke neeche song (src/assets/menu-song.mp3). File na ho ya send fail ho to menu par asar nahi.
+          try {
+            const song = fs.readFileSync(path.join(__dirname, '..', 'assets', 'menu-song.mp3'));
+            await sock.sendMessage(from, { audio: song, mimetype: 'audio/mpeg', ptt: false }, { quoted: msg });
+          } catch (_) { /* song optional */ }
+        }
         return true;
 
       // ── OWNER (sab ke liye) ─────────────────────────────────────────────

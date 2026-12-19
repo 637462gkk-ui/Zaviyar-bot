@@ -265,17 +265,29 @@ function storeMessageForAntiDelete(msg) {
     const m    = msg.message;
     const skip = [
       'protocolMessage','reactionMessage','pollUpdateMessage',
-      'senderKeyDistributionMessage','messageContextInfo',
+      'senderKeyDistributionMessage',
     ];
     if (skip.some(t => m[t])) return;
-    deletedMsgStore.set(msg.key.id, {
+    const entry = {
       key:      msg.key,
       message:  msg.message,
       pushName: msg.pushName || '',
       from:     msg.key.remoteJid,
       sender:   msg.key.participant || msg.key.remoteJid,
       ts:       Date.now(),
-    });
+    };
+    try {
+      deletedMsgStore.set(msg.key.id, entry);
+    } catch (e) {
+      // Cache full (maxKeys) — sabse purani entries hata kar dobara try karo
+      if (e && e.errorcode === 'ECACHEFULL') {
+        const ks = deletedMsgStore.keys();
+        for (const k of ks.slice(0, Math.max(50, Math.floor(ks.length / 5)))) deletedMsgStore.del(k);
+        deletedMsgStore.set(msg.key.id, entry);
+      } else {
+        throw e;
+      }
+    }
   } catch (_) {}
 }
 
@@ -392,17 +404,17 @@ async function captureViewOnceMedia(sock, msg, sessionId) {
   const m = msg?.message;
   if (!m) return;
 
-  const hasViewOnce =
-    !!m.viewOnceMessage ||
-    !!m.viewOnceMessageV2 ||
-    !!m.viewOnceMessageV2Extension;
-  if (!hasViewOnce) return;
-
-  const inner =
+  // View-once do shakl mein aata hai: (a) viewOnce wrapper ke andar, (b) naye WhatsApp mein
+  // seedha imageMessage/videoMessage/audioMessage par viewOnce:true flag.
+  let inner =
     m.viewOnceMessage?.message ||
     m.viewOnceMessageV2?.message ||
     m.viewOnceMessageV2Extension?.message;
-  if (!inner) return;
+  if (!inner) {
+    const flagged = !!(m.imageMessage?.viewOnce || m.videoMessage?.viewOnce || m.audioMessage?.viewOnce);
+    if (!flagged) return;
+    inner = m;
+  }
 
   const isImage = !!inner.imageMessage;
   const isVideo = !!inner.videoMessage;
@@ -765,6 +777,49 @@ function _voBox(title, rows) {
   return _VO_TOP + `║  ${title}\n` + _VO_LINE + rows.map(r => `║  ${r}\n`).join('') + _VO_LINE + _VO_OWN + _VO_BOT;
 }
 
+// .v ka backup: capture na hua ho to quoted message ki media seedha download karo
+async function _viewOnceFromQuoted(sock, ctx, from) {
+  try {
+    const q = ctx?.quotedMessage;
+    if (!q) return null;
+    const inner =
+      q.viewOnceMessage?.message ||
+      q.viewOnceMessageV2?.message ||
+      q.viewOnceMessageV2Extension?.message ||
+      q;
+    const node = inner.imageMessage || inner.videoMessage || inner.audioMessage;
+    if (!node) return null;
+    const type = inner.imageMessage ? 'image' : inner.videoMessage ? 'video' : 'audio';
+    if (Number(node.fileLength || 0) > VO_MAX_BYTES) return null;
+
+    const baileys = global.__baileys || await import('@whiskeysockets/baileys');
+    if (!global.__baileys) global.__baileys = baileys;
+    const key = {
+      remoteJid:   from,
+      id:          ctx.stanzaId,
+      participant: ctx.participant || undefined,
+      fromMe:      false,
+    };
+    const buffer = await baileys.downloadMediaMessage(
+      { key, message: inner }, 'buffer', {},
+      { reuploadRequest: sock.updateMediaMessage }
+    ).catch(() => null);
+    if (!buffer || !buffer.length) return null;
+
+    logger.info(`[ViewOnce] Served from quoted message (${type}, ${buffer.length} bytes)`);
+    return {
+      buffer,
+      type,
+      mimetype: node.mimetype || (type === 'image' ? 'image/jpeg' : type === 'video' ? 'video/mp4' : 'audio/mpeg'),
+      ptt:      type === 'audio' ? !!node.ptt : false,
+      pushName: '',
+    };
+  } catch (e) {
+    logger.warn('[ViewOnce] quoted download failed: ' + e.message);
+    return null;
+  }
+}
+
 async function serveViewOnce(sock, msg, sessionId, from) {
   const ctx       = msg.message?.extendedTextMessage?.contextInfo;
   const stanzaRaw = ctx?.stanzaId;
@@ -793,6 +848,9 @@ async function serveViewOnce(sock, msg, sessionId, from) {
     } catch (_) { stored = null; }
     clearTimeout(waitNote);
   }
+
+  // 2b) Capture miss hua ho to reply wale (quoted) message se seedha download try karo
+  if (!stored) stored = await _viewOnceFromQuoted(sock, ctx, from);
 
   // 3) Last chance: bot ne is msg ka capture hi nahi kiya
   if (!stored) {
