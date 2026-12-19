@@ -2,7 +2,8 @@
 
 // ════════════════════════════════════════════════════════════════════════════
 //  BOT — src/handlers/messageHandler.js
-//  FINAL v12.1.0 — 2026
+//  FINAL v12.2.0 — 2026
+//    v12.2 : .v + anti-delete fixes (view-once wrapper unwrap, LID number, download ctx/logging)
 //
 //  ALL FIXES (v11 → v12):
 //    ✅ FIX 1 : Race Condition — _viewOncePending Map
@@ -199,7 +200,7 @@ function getSmartReact(body, prefix) {
   const cmd = b.slice(prefix.length).split(' ')[0];
   const map = {
     dl:'⬇️',video:'🎬',audio:'🎵',play:'🎶',song:'🎸',yt:'📺',ytmp3:'🎵',
-    tiktok:'🎵',fb:'📘',ig:'📸',menu:'📋',help:'📖',info:'ℹ️',ping:'🏓',
+    t:'🎵',fb:'📘',ig:'📸',menu:'📋',help:'📖',info:'ℹ️',ping:'🏓',
     speed:'⚡',uptime:'⏱️',stats:'📊',mystats:'👤',weather:'🌤️',news:'📰',
     quran:'📖',hadith:'📿',dua:'🤲',prayer:'🕌',hijri:'🕋',joke:'😂',
     meme:'😄',quote:'💬',fact:'🧠',riddle:'🤔',shayari:'🌹',attitude:'😎',
@@ -258,6 +259,66 @@ setInterval(() => {
   if (_antiDeleteProcessed.size > 1000) _antiDeleteProcessed.clear();
 }, 5 * 60_000);
 
+// ════════════════════════════════════════════════════════════════════════════
+//  MESSAGE UNWRAP + LID HELPERS  (v12.2)
+//  View-once / disappearing / document-with-caption messages ek wrapper ke andar aate hain.
+//  Pehle anti-delete wrapper ko unwrap nahi karta tha → "Unknown Message Type".
+// ════════════════════════════════════════════════════════════════════════════
+const _WRAPPER_KEYS = [
+  'ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2',
+  'viewOnceMessageV2Extension', 'documentWithCaptionMessage',
+];
+
+function _wrapperInner(content) {
+  for (const k of _WRAPPER_KEYS) {
+    const inner = content?.[k]?.message;
+    if (inner) return inner;
+  }
+  return null;
+}
+
+/** Wrapper(s) hata kar asli content wapas deta hai (max 5 level). */
+function unwrapContent(content) {
+  let cur = content;
+  for (let i = 0; i < 5 && cur; i++) {
+    const next = _wrapperInner(cur);
+    if (!next) break;
+    cur = next;
+  }
+  return cur;
+}
+
+/** Kya ye message view-once hai? (wrapper ya direct viewOnce flag) */
+function isViewOnceContent(content) {
+  try {
+    let cur = content;
+    for (let i = 0; i < 5 && cur; i++) {
+      if (cur.viewOnceMessage || cur.viewOnceMessageV2 || cur.viewOnceMessageV2Extension) return true;
+      const next = _wrapperInner(cur);
+      if (!next) break;
+      cur = next;
+    }
+    return !!(cur?.imageMessage?.viewOnce || cur?.videoMessage?.viewOnce || cur?.audioMessage?.viewOnce);
+  } catch (_) { return false; }
+}
+
+/**
+ * JID → readable number label.
+ * @lid JID asli number nahi hota (WhatsApp ka privacy ID). Pehle alt (phone JID) try karte hain,
+ * phir Baileys ka LID→PN mapping. Na mile to fake "+<lid>" dikhane ki jagah "Hidden" dikhate hain.
+ */
+async function resolveNumberLabel(sock, jid, altJid) {
+  const digits = (j) => String(j).split('@')[0].split(':')[0].replace(/\D/g, '');
+  try {
+    if (!jid) return 'Unknown';
+    if (!jid.includes('@lid')) return `+${cleanJidToNumber(jid)}`;
+    if (altJid && String(altJid).endsWith('@s.whatsapp.net')) return `+${digits(altJid)}`;
+    const pn = await sock?.signalRepository?.lidMapping?.getPNForLID?.(jid);
+    if (pn && String(pn).endsWith('@s.whatsapp.net')) return `+${digits(pn)}`;
+  } catch (_) { /* fall through */ }
+  return `🔒 Hidden (${digits(jid)})`;
+}
+
 function storeMessageForAntiDelete(msg) {
   try {
     if (!msg?.key?.id || !msg.message) return;
@@ -274,6 +335,9 @@ function storeMessageForAntiDelete(msg) {
       pushName: msg.pushName || '',
       from:     msg.key.remoteJid,
       sender:   msg.key.participant || msg.key.remoteJid,
+      // Baileys 7: jab remoteJid/participant @lid ho to asli phone-number JID yahan hota hai
+      fromAlt:   msg.key.remoteJidAlt  || '',
+      senderAlt: msg.key.participantAlt || msg.key.remoteJidAlt || '',
       ts:       Date.now(),
     };
     try {
@@ -375,27 +439,51 @@ const _viewOncePending = new Map(); // keyId → { resolve, reject, promise }
 global.__viewOnceStore   = viewOnceStore;
 global.__viewOncePending = _viewOncePending;
 
+// Capture fail hone ki wajah yaad rakho — .v ke "Media Not Found" mein asli wajah dikhane ke liye
+const _voFail = new Map();
+function voSetFail(key, reason) {
+  _voFail.set(key, reason);
+  if (_voFail.size > 200) _voFail.delete(_voFail.keys().next().value);
+}
+
+function _dlStatus(e) { return e?.output?.statusCode ?? e?.status ?? 'n/a'; }
+
+function _dlReason(e) {
+  const status = _dlStatus(e);
+  const msg    = String(e?.message || e || '');
+  if (status === 404 || status === 410) return `media server se hat chuka (${status})`;
+  if (/not a media message/i.test(msg)) return 'message mein media data hi nahi aaya';
+  if (/No message present/i.test(msg))  return 'message khali tha';
+  return ('download error: ' + msg).slice(0, 70);
+}
+
+// ✅ Baileys ka downloadMediaMessage 404/410 par `ctx.logger.info(...)` chalata hai.
+//    Pehle ctx mein logger tha hi nahi → TypeError → reupload kabhi chala hi nahi.
+function _dlCtx(sock) {
+  return { reuploadRequest: sock.updateMediaMessage, logger };
+}
+
 // ─── Internal: Single download attempt ───────────────────────────────────────
-async function _tryDownloadViewOnce(downloadMediaMessage, msgKey, m, inner, sock) {
+async function _tryDownloadViewOnce(downloadMediaMessage, msgKey, m, inner, sock, failInfo = {}) {
+  const attempt = async (message, tag) => {
+    try {
+      const buf = await downloadMediaMessage({ key: msgKey, message }, 'buffer', {}, _dlCtx(sock));
+      if (buf && buf.length) return buf;
+      failInfo.reason = 'khali (0 byte) media mili';
+    } catch (e) {
+      failInfo.reason = _dlReason(e);
+      logger.warn(`[ViewOnce] ${tag} failed: ${e?.message || e} (status ${_dlStatus(e)})`);
+    }
+    return null;
+  };
+
   // Strategy 1: message:m → Baileys internal unwrap
-  let buf = await downloadMediaMessage(
-    { key: msgKey, message: m }, 'buffer', {},
-    { reuploadRequest: sock.updateMediaMessage }
-  ).catch(() => null);
-
-  // ✅ Buffer validate: null ya 0 bytes = fail
-  if (buf && buf.length === 0) buf = null;
-
+  let buf = await attempt(m, 'Strategy-1');
   if (buf) return buf;
 
   // Strategy 2: message:inner → direct media object
   logger.warn('[ViewOnce] Strategy-1 failed, trying Strategy-2 (inner)...');
-  buf = await downloadMediaMessage(
-    { key: msgKey, message: inner }, 'buffer', {},
-    { reuploadRequest: sock.updateMediaMessage }
-  ).catch(() => null);
-
-  if (buf && buf.length === 0) buf = null;
+  buf = await attempt(inner, 'Strategy-2');
   return buf || null;
 }
 
@@ -419,7 +507,16 @@ async function captureViewOnceMedia(sock, msg, sessionId) {
   const isImage = !!inner.imageMessage;
   const isVideo = !!inner.videoMessage;
   const isAudio = !!inner.audioMessage;
-  if (!isImage && !isVideo && !isAudio) return;
+  if (!isImage && !isVideo && !isAudio) {
+    logger.warn(`[ViewOnce] view-once detected but unsupported content: ${Object.keys(inner).join(',')} (id ${msg.key.id})`);
+    return;
+  }
+  {
+    // Diagnostics: WhatsApp ne media ka data bheja ya nahi — Railway logs mein dikhega
+    const _n = inner.imageMessage || inner.videoMessage || inner.audioMessage;
+    logger.info(`[ViewOnce] detected ${isImage ? 'image' : isVideo ? 'video' : 'audio'} id=${msg.key.id} ` +
+      `url=${!!_n.url} directPath=${!!_n.directPath} mediaKey=${!!(_n.mediaKey && _n.mediaKey.length)} size=${_n.fileLength || 0}`);
+  }
 
   const keyId = voKey(sessionId, msg.key.id);
 
@@ -461,6 +558,7 @@ async function captureViewOnceMedia(sock, msg, sessionId) {
     // ─── Retry Loop: 3 attempts with exponential backoff ──────────────────
     const RETRY_DELAYS = [0, 250, 700]; // ms (fast retry)
     let buf = null;
+    const failInfo = {};
 
     for (let attempt = 0; attempt < RETRY_DELAYS.length; attempt++) {
       if (RETRY_DELAYS[attempt] > 0) {
@@ -468,7 +566,7 @@ async function captureViewOnceMedia(sock, msg, sessionId) {
       }
 
       logger.info(`[ViewOnce] Download attempt ${attempt + 1}/3 for ${keyId}`);
-      buf = await _tryDownloadViewOnce(downloadMediaMessage, msg.key, m, inner, sock);
+      buf = await _tryDownloadViewOnce(downloadMediaMessage, msg.key, m, inner, sock, failInfo);
 
       if (buf) break; // ✅ Success — loop se niklo
 
@@ -476,7 +574,8 @@ async function captureViewOnceMedia(sock, msg, sessionId) {
     }
 
     if (!buf) {
-      logger.error(`[ViewOnce] ❌ All 3 attempts failed for ${keyId}`);
+      logger.error(`[ViewOnce] ❌ All 3 attempts failed for ${keyId} — ${failInfo.reason || 'unknown reason'}`);
+      voSetFail(keyId, failInfo.reason || 'download fail hua');
       resolvePending(null);
       _viewOncePending.delete(keyId);
       return;
@@ -518,6 +617,7 @@ async function captureViewOnceMedia(sock, msg, sessionId) {
 
   } catch (err) {
     logger.error('[ViewOnce] Capture error:', err.message);
+    voSetFail(keyId, ('capture error: ' + err.message).slice(0, 70));
     resolvePending(null);
   } finally {
     // Cleanup pending map (10s baad bhi nahi raha toh delete)
@@ -561,16 +661,16 @@ function cleanJidToNumber(jid) {
 // ════════════════════════════════════════════════════════════════════════════
 //  ⑩ ANTI-DELETE ALERT — SAME INBOX DELIVERY
 // ════════════════════════════════════════════════════════════════════════════
-async function sendAntiDeleteAlert(sock, stored, ownerInbox) {
+async function sendAntiDeleteAlert(sock, stored, ownerInbox, extra = {}) {
   try {
     if (!ownerInbox) return;
     const chatJid    = ownerInbox;     // ✅ deleted msg OWNER ke inbox mein jayega (us chat mein nahi)
     const srcChat    = stored.from || '';
+    const senderJid  = stored.sender || stored.key.remoteJid || '';
+    const senderNum  = await resolveNumberLabel(sock, senderJid, stored.senderAlt);
     const chatLabel  = srcChat.endsWith('@g.us')
       ? await sock.groupMetadata(srcChat).then(g => `Group: ${g.subject}`).catch(() => 'Group')
-      : `Private: +${cleanJidToNumber(srcChat)}`;
-    const senderJid  = stored.sender || stored.key.remoteJid || '';
-    const senderNum  = cleanJidToNumber(senderJid);
+      : `Private: ${await resolveNumberLabel(sock, srcChat, stored.fromAlt)}`;
     const senderName = stored.pushName || senderNum;
     const delTime    = getKarachiTime();
     const origTime   = getKarachiTime(new Date(stored.ts));
@@ -580,7 +680,7 @@ async function sendAntiDeleteAlert(sock, stored, ownerInbox) {
       `║  🚫 𝑫𝑬𝑳𝑬𝑻𝑬𝑫 𝑴𝑬𝑺𝑺𝑨𝑮𝑬 𝑹𝑬𝑪𝑶𝑽𝑬𝑹𝑬𝑫 ║\n` +
       `╠══════════════════════════════╣\n` +
       `║ 👤 𝑺𝒆𝒏𝒅𝒆𝒓  : ${senderName}\n` +
-      `║ 📞 𝑵𝒖𝒎𝒃𝒆𝒓  : +${senderNum}\n` +
+      `║ 📞 𝑵𝒖𝒎𝒃𝒆𝒓  : ${senderNum}\n` +
       `║ 📅 𝑺𝒆𝒏𝒕    : ${origTime}\n` +
       `║ ⏰ 𝑫𝒆𝒍𝒆𝒕𝒆𝒅 : ${delTime}\n` +
       `║ 💬 Chat    : ${chatLabel}\n` +
@@ -588,7 +688,11 @@ async function sendAntiDeleteAlert(sock, stored, ownerInbox) {
       `║  📩 𝑹𝒆𝒄𝒐𝒗𝒆𝒓𝒆𝒅 𝑪𝒐𝒏𝒕𝒆𝒏𝒕 𝑩𝒆𝒍𝒐𝒘  ║\n` +
       `╚══════════════════════════════╝`;
 
-    const m = stored.message;
+    // ✅ v12.2: view-once / ephemeral wrapper hata kar asli content lo
+    const raw   = stored.message || {};
+    const m     = unwrapContent(raw) || raw;
+    const isVO  = isViewOnceContent(raw);
+    const voTag = isVO ? ' 👁️ (View Once)' : '';
 
     // ── TEXT ─────────────────────────────────────────────────────────────────
     if (m.conversation || m.extendedTextMessage?.text) {
@@ -611,31 +715,43 @@ async function sendAntiDeleteAlert(sock, stored, ownerInbox) {
       }).catch(() => {});
       return;
     }
-    const fakeMsg = { message: stored.message, key: stored.key };
+    const fakeMsg = { message: m, key: stored.key };
+
+    // Pehle receive-time par capture hua view-once buffer, warna ab download (reupload ctx ke saath)
+    const getBuf = async () => {
+      if (extra?.prefetched?.buffer?.length) return extra.prefetched.buffer;
+      try {
+        const buf = await downloadMediaMessage(fakeMsg, 'buffer', {}, _dlCtx(sock));
+        return (buf && buf.length) ? buf : null;
+      } catch (e) {
+        logger.warn(`[AntiDelete] media download failed (id ${stored.key?.id}): ${e?.message || e} (status ${_dlStatus(e)})`);
+        return null;
+      }
+    };
 
     // ── IMAGE ─────────────────────────────────────────────────────────────────
     if (m.imageMessage) {
-      const buf = await downloadMediaMessage(fakeMsg, 'buffer', {}).catch(() => null);
+      const buf = await getBuf();
       await sock.sendMessage(chatJid, buf
-        ? { image: buf, caption: `${header}\n\n🖼️ *𝑫𝒆𝒍𝒆𝒕𝒆𝒅 𝑰𝒎𝒂𝒈𝒆*` }
-        : { text: `${header}\n\n🖼️ 𝑰𝒎𝒂𝒈𝒆 (𝑭𝒂𝒊𝒍𝒆𝒅)` }
+        ? { image: buf, caption: `${header}\n\n🖼️ *𝑫𝒆𝒍𝒆𝒕𝒆𝒅 𝑰𝒎𝒂𝒈𝒆*${voTag}` }
+        : { text: `${header}\n\n🖼️ 𝑰𝒎𝒂𝒈𝒆 (𝑭𝒂𝒊𝒍𝒆𝒅)${voTag}` }
       ).catch(() => {});
       return;
     }
 
     // ── VIDEO ─────────────────────────────────────────────────────────────────
     if (m.videoMessage) {
-      const buf = await downloadMediaMessage(fakeMsg, 'buffer', {}).catch(() => null);
+      const buf = await getBuf();
       await sock.sendMessage(chatJid, buf
-        ? { video: buf, caption: `${header}\n\n🎬 *𝑫𝒆𝒍𝒆𝒕𝒆𝒅 𝑽𝒊𝒅𝒆𝒐*` }
-        : { text: `${header}\n\n🎬 𝑽𝒊𝒅𝒆𝒐 (𝑭𝒂𝒊𝒍𝒆𝒅)` }
+        ? { video: buf, caption: `${header}\n\n🎬 *𝑫𝒆𝒍𝒆𝒕𝒆𝒅 𝑽𝒊𝒅𝒆𝒐*${voTag}` }
+        : { text: `${header}\n\n🎬 𝑽𝒊𝒅𝒆𝒐 (𝑭𝒂𝒊𝒍𝒆𝒅)${voTag}` }
       ).catch(() => {});
       return;
     }
 
     // ── AUDIO / VOICE NOTE ────────────────────────────────────────────────────
     if (m.audioMessage) {
-      const buf = await downloadMediaMessage(fakeMsg, 'buffer', {}).catch(() => null);
+      const buf = await getBuf();
       if (buf) {
         await sock.sendMessage(chatJid, {
           audio:    buf,
@@ -643,11 +759,11 @@ async function sendAntiDeleteAlert(sock, stored, ownerInbox) {
           ptt:      m.audioMessage.ptt || false,
         }).catch(() => {});
         await sock.sendMessage(chatJid, {
-          text: `${header}\n\n🎵 *𝑫𝒆𝒍𝒆𝒕𝒆𝒅 ${m.audioMessage.ptt ? 'Voice Note' : 'Audio'}*`,
+          text: `${header}\n\n🎵 *𝑫𝒆𝒍𝒆𝒕𝒆𝒅 ${m.audioMessage.ptt ? 'Voice Note' : 'Audio'}*${voTag}`,
         }).catch(() => {});
       } else {
         await sock.sendMessage(chatJid, {
-          text: `${header}\n\n🎵 𝑨𝒖𝒅𝒊𝒐 (𝑭𝒂𝒊𝒍𝒆𝒅)`,
+          text: `${header}\n\n🎵 𝑨𝒖𝒅𝒊𝒐 (𝑭𝒂𝒊𝒍𝒆𝒅)${voTag}`,
         }).catch(() => {});
       }
       return;
@@ -655,7 +771,7 @@ async function sendAntiDeleteAlert(sock, stored, ownerInbox) {
 
     // ── STICKER ───────────────────────────────────────────────────────────────
     if (m.stickerMessage) {
-      const buf = await downloadMediaMessage(fakeMsg, 'buffer', {}).catch(() => null);
+      const buf = await getBuf();
       if (buf) {
         await sock.sendMessage(chatJid, { sticker: buf }).catch(() => {});
         await sock.sendMessage(chatJid, {
@@ -671,7 +787,7 @@ async function sendAntiDeleteAlert(sock, stored, ownerInbox) {
 
     // ── DOCUMENT ──────────────────────────────────────────────────────────────
     if (m.documentMessage) {
-      const buf = await downloadMediaMessage(fakeMsg, 'buffer', {}).catch(() => null);
+      const buf = await getBuf();
       if (buf) {
         await sock.sendMessage(chatJid, {
           document: buf,
@@ -688,8 +804,10 @@ async function sendAntiDeleteAlert(sock, stored, ownerInbox) {
     }
 
     // ── UNKNOWN ───────────────────────────────────────────────────────────────
+    const typeName = Object.keys(m).find(k => k !== 'messageContextInfo') || 'unknown';
+    logger.warn(`[AntiDelete] unsupported message type: ${typeName} (id ${stored.key?.id})`);
     await sock.sendMessage(chatJid, {
-      text: `${header}\n\n❓ *𝑼𝒏𝒌𝒏𝒐𝒘𝒏 𝑴𝒆𝒔𝒔𝒂𝒈𝒆 𝑻𝒚𝒑𝒆*`,
+      text: `${header}\n\n❓ *𝑼𝒏𝒌𝒏𝒐𝒘𝒏 𝑴𝒆𝒔𝒔𝒂𝒈𝒆 𝑻𝒚𝒑𝒆* (${typeName})`,
     }).catch(() => {});
 
   } catch (err) {
@@ -778,19 +896,19 @@ function _voBox(title, rows) {
 }
 
 // .v ka backup: capture na hua ho to quoted message ki media seedha download karo
-async function _viewOnceFromQuoted(sock, ctx, from) {
+async function _viewOnceFromQuoted(sock, ctx, from, failInfo = {}) {
   try {
     const q = ctx?.quotedMessage;
-    if (!q) return null;
-    const inner =
-      q.viewOnceMessage?.message ||
-      q.viewOnceMessageV2?.message ||
-      q.viewOnceMessageV2Extension?.message ||
-      q;
+    if (!q) { failInfo.reason = 'reply mein quoted media nahi mili'; return null; }
+    const inner = unwrapContent(q) || q;
     const node = inner.imageMessage || inner.videoMessage || inner.audioMessage;
-    if (!node) return null;
+    if (!node) {
+      failInfo.reason = 'quoted message mein media data nahi aaya';
+      logger.warn('[ViewOnce] quoted message has no media node, keys: ' + Object.keys(q).join(','));
+      return null;
+    }
     const type = inner.imageMessage ? 'image' : inner.videoMessage ? 'video' : 'audio';
-    if (Number(node.fileLength || 0) > VO_MAX_BYTES) return null;
+    if (Number(node.fileLength || 0) > VO_MAX_BYTES) { failInfo.reason = 'media 30MB se badi hai'; return null; }
 
     const baileys = global.__baileys || await import('@whiskeysockets/baileys');
     if (!global.__baileys) global.__baileys = baileys;
@@ -800,11 +918,19 @@ async function _viewOnceFromQuoted(sock, ctx, from) {
       participant: ctx.participant || undefined,
       fromMe:      false,
     };
-    const buffer = await baileys.downloadMediaMessage(
-      { key, message: inner }, 'buffer', {},
-      { reuploadRequest: sock.updateMediaMessage }
-    ).catch(() => null);
-    if (!buffer || !buffer.length) return null;
+    let buffer = null;
+    try {
+      buffer = await baileys.downloadMediaMessage(
+        { key, message: inner }, 'buffer', {}, _dlCtx(sock)
+      );
+    } catch (e) {
+      failInfo.reason = _dlReason(e);
+      logger.warn(`[ViewOnce] quoted download failed: ${e?.message || e} (status ${_dlStatus(e)})`);
+    }
+    if (!buffer || !buffer.length) {
+      failInfo.reason = failInfo.reason || 'khali (0 byte) media mili';
+      return null;
+    }
 
     logger.info(`[ViewOnce] Served from quoted message (${type}, ${buffer.length} bytes)`);
     return {
@@ -815,6 +941,7 @@ async function _viewOnceFromQuoted(sock, ctx, from) {
       pushName: '',
     };
   } catch (e) {
+    failInfo.reason = ('quoted error: ' + (e?.message || e)).slice(0, 70);
     logger.warn('[ViewOnce] quoted download failed: ' + e.message);
     return null;
   }
@@ -831,6 +958,7 @@ async function serveViewOnce(sock, msg, sessionId, from) {
   }
 
   const key = voKey(sessionId, stanzaRaw);
+  logger.info(`[ViewOnce] .v requested — stanza=${stanzaRaw} inStore=${viewOnceStore.has(key)} pending=${_viewOncePending.has(key)}`);
 
   // 1) Instant hit: store mein already ready (normal case — 0 wait)
   let stored = viewOnceStore.get(key) || voDiskLoad(key);
@@ -850,17 +978,29 @@ async function serveViewOnce(sock, msg, sessionId, from) {
   }
 
   // 2b) Capture miss hua ho to reply wale (quoted) message se seedha download try karo
-  if (!stored) stored = await _viewOnceFromQuoted(sock, ctx, from);
+  const quotedFail = {};
+  if (!stored) stored = await _viewOnceFromQuoted(sock, ctx, from, quotedFail);
 
   // 3) Last chance: bot ne is msg ka capture hi nahi kiya
   if (!stored) {
-    await reply({ text: _voBox('👁️ 𝑽𝑰𝑬𝑾 𝑶𝑵𝑪𝑬 𝑼𝑵𝑳𝑶𝑪𝑲', [
-      '❌ Media Not Found!',
-      'Possible reasons:',
-      '• Bot offline tha jab bheja gaya',
-      '• Media 6 ghante se purana hai',
-      '• .vonce setting OFF thi',
-    ]) }).catch(() => {});
+    let why = '';
+    try {
+      const Sset = global.__getSettings ? global.__getSettings(sessionId) : null;
+      if (Sset && Sset.viewOnce === false) why = '.vonce OFF hai — .vonce on likho';
+    } catch (_) { /* ignore */ }
+    if (!why) why = _voFail.get(key) || quotedFail.reason || '';
+    logger.warn(`[ViewOnce] .v Not Found — stanza=${stanzaRaw} reason=${why || 'capture event hi nahi aaya'}`);
+
+    const rows = why
+      ? ['❌ Media Not Found!', `🔎 Wajah: ${why}`]
+      : [
+          '❌ Media Not Found!',
+          'Possible reasons:',
+          '• Bot offline tha jab bheja gaya',
+          '• Media 6 ghante se purana hai',
+          '• .vonce setting OFF thi',
+        ];
+    await reply({ text: _voBox('👁️ 𝑽𝑰𝑬𝑾 𝑶𝑵𝑪𝑬 𝑼𝑵𝑳𝑶𝑪𝑲', rows) }).catch(() => {});
     return;
   }
 
@@ -1028,7 +1168,19 @@ async function handleMessage(sock, msg, sessionId) {
 
         if (stored) {
           // ✅ Message store mein mila — full recovery
-          await sendAntiDeleteAlert(sock, stored, ownerInbox);
+          // View-once ka buffer receive-time par capture ho chuka ho to wahi use karo (delete ke baad download nahi chahiye)
+          let _pre = null;
+          try {
+            const _vk = voKey(sessionId, revokedKey.id);
+            _pre = viewOnceStore.get(_vk) || voDiskLoad(_vk);
+            if (!_pre && _viewOncePending.has(_vk)) {
+              _pre = await Promise.race([
+                _viewOncePending.get(_vk),
+                new Promise(r => setTimeout(() => r(null), 5000)),
+              ]);
+            }
+          } catch (_) { _pre = null; }
+          await sendAntiDeleteAlert(sock, stored, ownerInbox, { prefetched: _pre });
           deletedMsgStore.del(revokedKey.id);
           // ✅ Mark as processed — launcher.js messages.delete handler duplicate skip karega
           _antiDeleteProcessed.add(revokedKey.id);

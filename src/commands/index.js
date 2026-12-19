@@ -8,7 +8,7 @@
 //    3. .v               — view-once unlock    (messageHandler mein)
 //    4. Anti-delete      — deleted msg owner ke inbox mein (messageHandler)
 //    5. Auto status view + react               (messageHandler)
-//    6. .tiktok          — TikTok video download
+//    6. .t               — TikTok video download
 //    7. .song / .mp3     — YouTube se MP3 (naam ya link)
 //    8. Anti-link        — group mein link delete (.antilink on/off)
 //    9. Group commands   — kick add promote demote mute unmute tagall
@@ -130,7 +130,7 @@ function buildMenu(p) {
 
 📥 𝐃𝐎𝐖𝐍𝐋𝐎𝐀𝐃 𝐂𝐎𝐌𝐌𝐀𝐍𝐃𝐒
 
-1. ✦ "${p}tiktok <link>"
+1. ✦ "${p}t <link>"
 2. ✦ "${p}song <name / YouTube link>"
 
 👑 𝐎𝐖𝐍𝐄𝐑 𝐂𝐎𝐌𝐌𝐀𝐍𝐃𝐒
@@ -763,12 +763,10 @@ async function handleCommand(sock, msg, sessionId, botMode, botOwnerJid) {
       }
 
       // ── TIKTOK ──────────────────────────────────────────────────────────
-      case 't':
-      case 'tt':
-      case 'tiktok': {
+      case 't': {
         const url = (text.match(/https?:\/\/\S+/) || [])[0];
         if (!url || !/(^|\.)tiktok\.com$/i.test(hostOf(url))) {
-          return await reply(`❌ Usage: ${prefix}tiktok <TikTok link>`);
+          return await reply(`❌ Usage: ${prefix}t <TikTok link>`);
         }
         await react('⏳');
         // Pehle free tikwm, na chale to RapidAPI no-watermark backup
