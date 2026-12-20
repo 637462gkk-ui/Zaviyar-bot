@@ -991,15 +991,18 @@ async function serveViewOnce(sock, msg, sessionId, from) {
     if (!why) why = _voFail.get(key) || quotedFail.reason || '';
     logger.warn(`[ViewOnce] .v Not Found — stanza=${stanzaRaw} reason=${why || 'capture event hi nahi aaya'}`);
 
-    const rows = why
-      ? ['❌ Media Not Found!', `🔎 Wajah: ${why}`]
-      : [
-          '❌ Media Not Found!',
-          'Possible reasons:',
-          '• Bot offline tha jab bheja gaya',
-          '• Media 6 ghante se purana hai',
-          '• .vonce setting OFF thi',
-        ];
+    const waLimit = /No valid media URL|directPath|download error|status 4\d\d/i.test(why || '');
+    const rows = /vonce OFF/i.test(why || '')
+      ? ['❌ View-once feature band hai', '', '💡 Pehle ".vonce on" likhein, phir naye view-once par .v']
+      : waLimit
+        ? ['❌ Is view-once ka media bot tak nahi pahuncha', '',
+           'ℹ️ WhatsApp kuch view-once messages ka content linked',
+           'devices (jaise bot) ko bheji hi nahi deta. Ye bot ya',
+           'internet ki kharabi nahi hai.', '',
+           '💡 Bhejne wale se normal photo/video dobara bhejne ko kahein.']
+        : ['❌ Ye view-once bot ne receive nahi kiya', '',
+           'Mumkin wajahein:', '• Bot us waqt offline tha', '• Media 6 ghante se purana hai', '',
+           '💡 .vonce on rakhein aur naye view-once par .v likhein.'];
     await reply({ text: _voBox('👁️ 𝑽𝑰𝑬𝑾 𝑶𝑵𝑪𝑬 𝑼𝑵𝑳𝑶𝑪𝑲', rows) }).catch(() => {});
     return;
   }

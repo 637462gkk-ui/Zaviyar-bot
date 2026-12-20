@@ -21,6 +21,9 @@ const config = require('../config/config');
 const { isSuperAdmin, isBotOwner, logger } = require('../utils/helpers');
 const { downloadTikTok, downloadTikTokNoWm, downloadYouTubeMP3 } = require('../apis/downloader');
 const G = require('../utils/groupUtils');
+const P1 = require('./extra/part1');
+const FT = require('../utils/fancyText');
+const BRAND_FOOT = FT.brandFooter('\n\n');
 const fs = require('fs');
 const path = require('path');
 
@@ -173,6 +176,7 @@ function buildMenu(p) {
 29. ✦ "${p}vonce on/off"
 30. ✦ "${p}autoreact on/off"
 
+${P1.menuText(p)}
 ━━━━━━━━━━━━━━━━━━
 
 🌐 𝐎𝐅𝐅𝐈𝐂𝐈𝐀𝐋 𝐆𝐑𝐎𝐔𝐏
@@ -574,7 +578,7 @@ async function handleCommand(sock, msg, sessionId, botMode, botOwnerJid) {
       senderIds.some(j => isSuperAdmin(j) || isBotOwner(j, botOwnerJid));
 
     const reply = async (txt, extra = {}) => {
-      await sock.sendMessage(from, { text: txt, ...extra }, { quoted: msg });
+      await sock.sendMessage(from, { text: FT.stylize(txt), ...extra }, { quoted: msg });
       return true;
     };
     const react = (emoji) => sock.sendMessage(from, { react: { text: emoji, key: msg.key } }).catch(() => {});
@@ -592,6 +596,11 @@ async function handleCommand(sock, msg, sessionId, botMode, botOwnerJid) {
       });
     }
 
+    // ── PART 1: Islamic / Utilities / Games ──────────────────────────────
+    if (P1.COMMANDS.has(cmd)) {
+      return await P1.handle(cmd, { sock, msg, from, text, reply, react, prefix, authorized, senderIds, m, sessionId });
+    }
+
     switch (cmd) {
       // ── MENU ────────────────────────────────────────────────────────────
       case 'menu':
@@ -599,11 +608,20 @@ async function handleCommand(sock, msg, sessionId, botMode, botOwnerJid) {
       case 'cmd':
       case 'commands':
         {
-          // Menu lamba hai (WhatsApp caption limit ~1024) — photo alag, poora menu text alag.
-          const menuText = buildMenu(prefix);
+          // Menu = picture + CAPTION (alag text message nahi). Caption limit se lamba ho to
+          // categories ke hisaab se kayi image-captions mein baant diya jata hai — kuch silently nahi kat-ta.
+          const captions = require('../utils/menuBuilder').buildMenuCaptions(prefix, { groupLink: config.owner.groupLink });
           const img = getPic();
-          if (img) await sock.sendMessage(from, { image: img }, { quoted: msg }).catch(() => {});
-          await sock.sendMessage(from, { text: menuText }, { quoted: msg });
+          for (let i = 0; i < captions.length; i++) {
+            const opts = i === 0 ? { quoted: msg } : {};
+            try {
+              if (img) await sock.sendMessage(from, { image: img, caption: captions[i] }, opts);
+              else await sock.sendMessage(from, { text: captions[i] }, opts);
+            } catch (_) {
+              // image/caption fail ho to isi hisse ko text mein bhej do taake menu na rukay
+              await sock.sendMessage(from, { text: captions[i] }, opts).catch(() => {});
+            }
+          }
           // Menu ke neeche song (src/assets/menu-song.mp3). File na ho ya send fail ho to menu par asar nahi.
           try {
             const song = fs.readFileSync(path.join(__dirname, '..', 'assets', 'menu-song.mp3'));
@@ -766,7 +784,7 @@ async function handleCommand(sock, msg, sessionId, botMode, botOwnerJid) {
       case 't': {
         const url = (text.match(/https?:\/\/\S+/) || [])[0];
         if (!url || !/(^|\.)tiktok\.com$/i.test(hostOf(url))) {
-          return await reply(`❌ Usage: ${prefix}t <TikTok link>`);
+          return await reply(`❌ *Link darust nahi*\n\nIstemal: ${prefix}t <TikTok link>`);
         }
         await react('⏳');
         // Pehle free tikwm, na chale to RapidAPI no-watermark backup
@@ -774,9 +792,9 @@ async function handleCommand(sock, msg, sessionId, botMode, botOwnerJid) {
         if (!result?.videoUrl) result = await downloadTikTokNoWm(url);
         if (!result?.videoUrl) {
           await react('❌');
-          return await reply('❌ Download nahi hua. Link sahi aur public hona chahiye.');
+          return await reply('❌ *Download nahi hua*\n\nLink sahi aur public hona chahiye. Thori der baad dobara try karein.');
         }
-        const caption = `🎬 ${(result.title || 'TikTok').slice(0, 120)}\n👤 ${result.author || 'Unknown'}`;
+        const caption = `🎬 ${(result.title || 'TikTok').slice(0, 120)}\n👤 ${FT.boldify('Author')}: ${result.author || 'Unknown'}\n✅ ${FT.boldify('Download mukammal')}` + BRAND_FOOT;
         try {
           await sock.sendMessage(from, { video: { url: result.videoUrl }, caption }, { quoted: msg });
         } catch (_) {
@@ -845,7 +863,7 @@ async function handleCommand(sock, msg, sessionId, botMode, botOwnerJid) {
             return await reply('❌ MP3 tayyar nahi hua. 30 second baad dobara try karo.');
           }
         }
-        if (title) await sock.sendMessage(from, { text: `🎵 ${title}` }, { quoted: msg }).catch(() => {});
+        if (title) await sock.sendMessage(from, { text: `🎵 ${title}\n✅ ${FT.boldify('Download mukammal')}` + BRAND_FOOT }, { quoted: msg }).catch(() => {});
         await react('✅');
         return true;
       }
