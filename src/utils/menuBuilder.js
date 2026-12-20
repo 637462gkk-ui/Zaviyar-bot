@@ -95,4 +95,24 @@ function buildMenuCaptions(p = '.', opts = {}) {
   return captions;
 }
 
-module.exports = { buildMenuCaptions, fancy, CATEGORIES, DEFAULT_LIMIT };
+
+// WhatsApp image caption ki asal hadd ~3072 characters hai; 3000 code points tak mehfooz.
+const SINGLE_CAPTION_MAX = 3000;
+const cpLen = (t) => Array.from(t).length;
+
+/**
+ * POORA menu ek hi string (ek hi image-caption) mein lautata hai.
+ * Koi split nahi hota. Agar kabhi bahut lamba ho jaye to pehle blocks ke darmiyan ki
+ * khali lines hata kar compact kiya jata hai (commands kabhi kaate nahi jate).
+ */
+function buildMenuCaption(p = '.', opts = {}) {
+  const seen = new Set();
+  const blocks = [headerBlock()];
+  for (const cat of CATEGORIES) blocks.push(...categoryBlocks(cat, p, Infinity, seen));
+  const foot = footerBlock(opts.groupLink); if (foot) blocks.push(foot);
+  let text = blocks.join('\n\n');
+  if (cpLen(text) > SINGLE_CAPTION_MAX) text = blocks.join('\n');
+  return text;
+}
+
+module.exports = { buildMenuCaption, buildMenuCaptions, fancy, CATEGORIES, DEFAULT_LIMIT };

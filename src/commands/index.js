@@ -608,20 +608,24 @@ async function handleCommand(sock, msg, sessionId, botMode, botOwnerJid) {
       case 'cmd':
       case 'commands':
         {
-          // Menu = picture + CAPTION (alag text message nahi). Caption limit se lamba ho to
-          // categories ke hisaab se kayi image-captions mein baant diya jata hai — kuch silently nahi kat-ta.
-          const captions = require('../utils/menuBuilder').buildMenuCaptions(prefix, { groupLink: config.owner.groupLink });
+          // Menu = ek hi picture + ek hi CAPTION (poora menu). Koi split / dusra menu message nahi.
+          // Duplicate guard: same message-id ya same chat mein 4s ke andar dobara menu nahi jata.
+          const _mm = (global.__menuSent = global.__menuSent || new Map());
+          const _now = Date.now();
+          for (const [k, t] of _mm) if (_now - t > 15000) _mm.delete(k);
+          const _idKey = `id|${from}|${msg.key && msg.key.id}`;
+          const _chatKey = `chat|${from}`;
+          if (_mm.has(_idKey) || (_mm.get(_chatKey) && _now - _mm.get(_chatKey) < 4000)) return true;
+          _mm.set(_idKey, _now); _mm.set(_chatKey, _now);
+
+          const caption = require('../utils/menuBuilder').buildMenuCaption(prefix, { groupLink: config.owner.groupLink });
           const img = getPic();
-          for (let i = 0; i < captions.length; i++) {
-            const opts = i === 0 ? { quoted: msg } : {};
-            try {
-              if (img) await sock.sendMessage(from, { image: img, caption: captions[i] }, opts);
-              else await sock.sendMessage(from, { text: captions[i] }, opts);
-            } catch (_) {
-              // image/caption fail ho to isi hisse ko text mein bhej do taake menu na rukay
-              await sock.sendMessage(from, { text: captions[i] }, opts).catch(() => {});
-            }
+          let _sent = false;
+          if (img) {
+            try { await sock.sendMessage(from, { image: img, caption }, { quoted: msg }); _sent = true; } catch (_) { /* text fallback neeche */ }
           }
+          // Sirf tab text bhejo jab image bheji hi na gayi ho (picture missing / send fail)
+          if (!_sent) await sock.sendMessage(from, { text: caption }, { quoted: msg }).catch(() => {});
           // Menu ke neeche song (src/assets/menu-song.mp3). File na ho ya send fail ho to menu par asar nahi.
           try {
             const song = fs.readFileSync(path.join(__dirname, '..', 'assets', 'menu-song.mp3'));

@@ -261,13 +261,43 @@ async function startBot(sessionId, opts = {}) {
         // Welcome message only once, right after pairing (not on every redeploy).
         if (!meta?.welcomed) {
           updateSession(sessionId, { welcomed: true });
-          const p = config.bot.prefix || '.';
-          const welcomeMsg =
-            `✅ *Bot connected!*\n\n` +
-            `Type *${p}menu* to see all commands.\n` +
-            `Type *${p}owner* for owner contact.\n\n` +
-            `👤 Owner: ${config.owner.name}\n` +
-            `📞 +${config.owner.number}`;
+          // Bot-connected message (owner ka diya hua exact text)
+          const welcomeMsg = [
+            '╔═══〔 ✦ 𝐓𝐄𝐀𝐌 𝟑𝟏𝟑 𝐁𝐎𝐓 ✦ 〕═══╗',
+            '',
+            '✅ 𝐁𝐎𝐓 𝐂𝐎𝐍𝐍𝐄𝐂𝐓𝐄𝐃 𝐒𝐔𝐂𝐂𝐄𝐒𝐒𝐅𝐔𝐋𝐋𝐘!',
+            '',
+            '╭━━━━━━━━━━━━━━━━━━╮',
+            '┃ 🤖 𝐘𝐎𝐔𝐑 𝐁𝐎𝐓 𝐈𝐒 𝐍𝐎𝐖 𝐀𝐂𝐓𝐈𝐕𝐄!',
+            '┃',
+            '┃ 📋 Type .menu',
+            '┃ ┗ Explore All Available Commands',
+            '┃',
+            '┃ 👑 Type .owner',
+            '┃ ┗ Get Owner Contact Information',
+            '╰━━━━━━━━━━━━━━━━━━╯',
+            '',
+            '╭━━━〔 👑 𝐎𝐖𝐍𝐄𝐑 𝐈𝐍𝐅𝐎 〕━━━╮',
+            '┃',
+            '┃ 𝐓𝐄𝐀𝐌 𝟑𝟏𝟑',
+            '┃ Dedicated Bot Developer',
+            '┃ Professional IT & Tech Expert',
+            '┃',
+            '┃ 📞 𝐂𝐎𝐍𝐓𝐀𝐂𝐓 𝐍𝐔𝐌𝐁𝐄𝐑𝐒',
+            '┃ +923494807155',
+            '┃ +923484304981',
+            '╰━━━━━━━━━━━━━━━━━━━━╯',
+            '',
+            '💻 𝐃𝐄𝐕𝐄𝐋𝐎𝐏𝐄𝐑 & 𝐈.𝐓. 𝐄𝐗𝐏𝐄𝐑𝐓',
+            '',
+            'Need help with WhatsApp bots, technical',
+            'support, development or IT-related work?',
+            '',
+            'Feel free to contact us for professional',
+            'assistance and technical solutions.',
+            '',
+            '╚══════〔 🚀 𝐏𝐎𝐖𝐄𝐑𝐄𝐃 𝐁𝐘 𝐓𝐄𝐀𝐌 𝟑𝟏𝟑 〕══════╝',
+          ].join('\n');
           const jid = `${botNumber}@s.whatsapp.net`;
           await sock.sendMessage(jid, { text: welcomeMsg }).catch(() => {});
         }
